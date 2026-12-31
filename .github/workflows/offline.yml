@@ -1,0 +1,44 @@
+name: Solidity structure
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: Solidity structure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /ci/check.mjs
+            /ci/compiler.py
+            /lesson-1/chapter11/Contract.sol
+      - name: Check selected sources
+        run: |
+          set -euo pipefail
+          node24="$(find "$RUNNER_TOOL_CACHE/node" -path '*/24.*/x64/bin/node' | sort -V | tail -1)"
+          test -x "$node24"
+          python3 -I ci/compiler.py "$RUNNER_TEMP/soljson.cjs"
+          "$node24" ci/check.mjs "$RUNNER_TEMP/soljson.cjs"
+      - name: Verify rejection of an inconsistent fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$(mktemp -d)"
+          cp -R ci "$fixture/"
+          mkdir -p "$fixture/lesson-1/chapter11"
+          sed 's/dnaDigits = 16/dnaDigits = 15/' lesson-1/chapter11/Contract.sol > "$fixture/lesson-1/chapter11/Contract.sol"
+          if cmp -s lesson-1/chapter11/Contract.sol "$fixture/lesson-1/chapter11/Contract.sol"; then exit 1; fi
+          cd "$fixture"
+          node24="$(find "$RUNNER_TOOL_CACHE/node" -path '*/24.*/x64/bin/node' | sort -V | tail -1)"
+          if "$node24" ci/check.mjs "$RUNNER_TEMP/soljson.cjs" > result.log 2>&1; then
+            echo "Unexpected success on invalid input"
+            exit 1
+          fi
+          grep -Fq 'digits' result.log
+          echo "Invalid fixture rejected"
